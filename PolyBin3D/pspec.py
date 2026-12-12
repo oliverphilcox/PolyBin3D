@@ -526,6 +526,7 @@ class PSpec():
     def _compute_fisher_fnl(self, seed, verb=False, compute_cov=False, Pk_cov=[], compute_theory=False, k_bins_theory=[], lmax_theory=None, include_wideangle=False,
                         maskA=None, maskB=None, maskA_IC=None, maskB_IC=None):
         """Internal function to compute the contribution to the Fisher matrix, covariance, or theory matrix."""
+        assert not self.odd_l, "Odd multipoles not yet available!"
 
         # Initialize output
         fisher_matrix = np.zeros((self.N_bins,self.N_bins))
@@ -655,8 +656,10 @@ class PSpec():
         if not compute_cov:
             if self.const_mask:
                 SinvP_map_fourier_w0 = apply_filter(a_map_fourier, maskA, maskA_IC, filter_type='w0')
+                SinvP_map_fourier_wtilde = apply_filter(a_map_fourier, maskA, maskA_IC, filter_type='wtilde')
             else:
                 SinvP_map_fourier_w0 = apply_filter(a_map_real, maskA, maskA_IC, filter_type='w0')
+                SinvP_map_fourier_wtilde = apply_filter(a_map_real, maskA, maskA_IC, filter_type='wtilde')
         else:
             if self.const_mask:
                 SinvP_map_fourier_w0_wtilde = apply_filter(a_map_fourier, maskA, maskA_IC, filter_type='wtilde', filter_type2='w0')
@@ -775,6 +778,8 @@ class PSpec():
                     # Note that we add a phase for odd ell
                     if (self.odd_l and li%2==1):
                         fisher_matrix[row, li*self.Nk:(li+1)*self.Nk] += bin_integrate_all(leg_maps[li*(2-self.odd_l)], 1.0j*Q)
+                    elif compute_cov:
+                        fisher_matrix[row, li*self.Nk:(li+1)*self.Nk] += bin_integrate_all(Ainv_map_fourier, self.base.apply_fourier_harmonics(self.base.to_real(Q), self.Ylm_real[2*li], self.Ylm_fourier[2*li]))
                     else:
                         fisher_matrix[row, li*self.Nk:(li+1)*self.Nk] += bin_integrate_all(leg_maps[li*(2-self.odd_l)], Q)
 
@@ -811,7 +816,8 @@ class PSpec():
         if not compute_cov:
             for ki in range(self.Nk):
                 kmap = self.base.map_utils.fourier_filter(SinvP_map_fourier_w0, 0, self.k_bins[ki], self.k_bins[ki+1])
-                add_to_matrix(ki, apply_filter_dagger(kmap, maskB, maskB_IC, real=False, filter_type='wtilde'))
+                kmap_wtilde = self.base.map_utils.fourier_filter(SinvP_map_fourier_wtilde, 0, self.k_bins[ki], self.k_bins[ki+1])
+                add_to_matrix(ki, 0.5*apply_filter_dagger(kmap, maskB, maskB_IC, real=False, filter_type='wtilde')+0.5*apply_filter_dagger(kmap_wtilde, maskB, maskB_IC, real=False, filter_type='w0'))
         else:
             for ki in range(self.Nk):
                 # Compute xi_{0,ki} FullCov_{w0 tilde} a and xi_{0,ki} FullCov_{wtilde tilde} a
@@ -819,10 +825,12 @@ class PSpec():
                 kmap_wtilde_wtilde = self.base.map_utils.fourier_filter(SinvP_map_fourier_wtilde_wtilde, 0, self.k_bins[ki], self.k_bins[ki+1])
                 # Compute C^-1_{wl_b wtilde} piece and add to matrix (treating wl separately)
                 add_to_matrix(ki, apply_filter_dagger(kmap_w0_wtilde, maskB, maskB_IC, real=False, filter_type='wtilde', filter_type2='w0'),l_single=0)
-                add_to_matrix(ki, apply_filter_dagger(kmap_w0_wtilde, maskB, maskB_IC, real=False, filter_type='wtilde', filter_type2='w2'),l_single=2)
+                if self.lmax>0:
+                    add_to_matrix(ki, apply_filter_dagger(kmap_w0_wtilde, maskB, maskB_IC, real=False, filter_type='wtilde', filter_type2='w2'),l_single=2)
                 # Compute C^-1_{wl_b w0} piece and add to matrix
                 add_to_matrix(ki, apply_filter_dagger(kmap_wtilde_wtilde, maskB, maskB_IC, real=False, filter_type='w0', filter_type2='w0'), l_single=0)
-                add_to_matrix(ki, apply_filter_dagger(kmap_wtilde_wtilde, maskB, maskB_IC, real=False, filter_type='w0', filter_type2='w2'), l_single=2)
+                if self.lmax>0:
+                    add_to_matrix(ki, apply_filter_dagger(kmap_wtilde_wtilde, maskB, maskB_IC, real=False, filter_type='w0', filter_type2='w2'), l_single=2)
         
         # Repeat for higher-order multipoles
         for li in range(1,self.Nl):
@@ -841,7 +849,7 @@ class PSpec():
                         kmap_wtilde_wtilde = self.base.map_utils.fourier_filter(SinvP_map_fourier_wtilde_wtilde, li*2, self.k_bins[ki], self.k_bins[ki+1])
                         # Compute C^-1_{wl_b wtilde} piece and add to matrix (treating wl separately)
                         add_to_matrix(li*self.Nk+ki, apply_filter_dagger(kmap_w2_wtilde, maskB, maskB_IC, real=False, filter_type='wtilde', filter_type2='w0'),l_single=0)
-                        add_to_matrix(li*self.Nk+ki, apply_filter_dagger(kmap_w0_wtilde, maskB, maskB_IC, real=False, filter_type='wtilde', filter_type2='w2'),l_single=2)
+                        add_to_matrix(li*self.Nk+ki, apply_filter_dagger(kmap_w2_wtilde, maskB, maskB_IC, real=False, filter_type='wtilde', filter_type2='w2'),l_single=2)
                         # Compute C^-1_{wl_b w2} piece and add to matrix
                         add_to_matrix(li*self.Nk+ki, apply_filter_dagger(kmap_wtilde_wtilde, maskB, maskB_IC, real=False, filter_type='w2', filter_type2='w0'), l_single=0)
                         add_to_matrix(li*self.Nk+ki, apply_filter_dagger(kmap_wtilde_wtilde, maskB, maskB_IC, real=False, filter_type='w2', filter_type2='w2'), l_single=2)
@@ -871,7 +879,7 @@ class PSpec():
                         real_map = self.base.real_zeros()
                         for lm_ind in range(len(self.Ylm_real[(2-self.odd_l)*li])):
                             # Apply Theta_b function
-                            k_map = self.base.map_utils.prod_fourier_filter(SinvP_map_fourier_w2, self.Ylm_fourier[(2-self.odd_l)*li][lm_ind], self.k_bins[ki], self.k_bins[ki+1])
+                            k_map = self.base.map_utils.prod_fourier_filter(SinvP_map_fourier_wtilde, self.Ylm_fourier[(2-self.odd_l)*li][lm_ind], self.k_bins[ki], self.k_bins[ki+1])
                             
                             # Add to sum, being careful of real and imaginary parts
                             if (li%2==1 and self.odd_l):
@@ -879,7 +887,7 @@ class PSpec():
                             real_map += self.base.map_utils.prod_real(self.base.to_real(k_map), self.Ylm_real[(2-self.odd_l)*li][lm_ind])
                         
                         # Add second part, using the real-space map [which fills all Fourier modes, not just those in [k_min, k_max]]
-                        Q_map += 0.5*apply_filter_dagger(real_map, maskB, maskB_IC, real=True, filter_type='wtilde')
+                        Q_map += 0.5*apply_filter_dagger(real_map, maskB, maskB_IC, real=True, filter_type='w2')
     
                         # Add to output
                         add_to_matrix(li*self.Nk+ki, Q_map)
@@ -892,10 +900,8 @@ class PSpec():
                         if (li%2==1 and self.odd_l):
                             raise Exception("Not implemented!")
                             # kmap *= -1.0j
-                        Q_map0 = 0.5*apply_filter_dagger(kmap_w2_wtilde, maskB, maskB_IC, real=False, filter_type='wtilde', filter_type2='w0')
-                        Q_map2 = 0.5*apply_filter_dagger(kmap_w2_wtilde, maskB, maskB_IC, real=False, filter_type='wtilde', filter_type2='w2')
-                        Q_map0 += 0.5*apply_filter_dagger(kmap_wtilde_wtilde, maskB, maskB_IC, real=False, filter_type='w2', filter_type2='w0')
-                        Q_map2 += 0.5*apply_filter_dagger(kmap_wtilde_wtilde, maskB, maskB_IC, real=False, filter_type='w2', filter_type2='w2')
+                        Q_map0 = apply_filter_dagger(kmap_w2_wtilde, maskB, maskB_IC, real=False, filter_type='wtilde', filter_type2='w0')
+                        Q_map2 = apply_filter_dagger(kmap_w2_wtilde, maskB, maskB_IC, real=False, filter_type='wtilde', filter_type2='w2')
 
 
                         # Second part: Sum_m Y_lm (x) Int_k e^ik.x Theta_b(k) Y_lm(k)*[P a](k)
@@ -914,10 +920,8 @@ class PSpec():
                             real_map_wtilde_wtilde += self.base.map_utils.prod_real(self.base.to_real(k_map_wtilde_wtilde), self.Ylm_real[(2-self.odd_l)*li][lm_ind])
                         
                         # Add second part, using the real-space map [which fills all Fourier modes, not just those in [k_min, k_max]]
-                        Q_map0 += 0.5*apply_filter_dagger(real_map_w2_wtilde, maskB, maskB_IC, real=True, filter_type='wtilde', filter_type2='w0')
-                        Q_map2 += 0.5*apply_filter_dagger(real_map_w2_wtilde, maskB, maskB_IC, real=True, filter_type='wtilde', filter_type2='w2')
-                        Q_map0 += 0.5*apply_filter_dagger(real_map_wtilde_wtilde, maskB, maskB_IC, real=True, filter_type='w2', filter_type2='w0')
-                        Q_map2 += 0.5*apply_filter_dagger(real_map_wtilde_wtilde, maskB, maskB_IC, real=True, filter_type='w2', filter_type2='w2')
+                        Q_map0 += apply_filter_dagger(real_map_wtilde_wtilde, maskB, maskB_IC, real=True, filter_type='w2', filter_type2='w0')
+                        Q_map2 += apply_filter_dagger(real_map_wtilde_wtilde, maskB, maskB_IC, real=True, filter_type='w2', filter_type2='w2')
 
                         # Add to output (separately for each l)
                         add_to_matrix(li*self.Nk+ki, Q_map0, l_single=0)
@@ -1239,6 +1243,7 @@ class PSpec():
     def _compute_pk_numerator_fnl(self, data):
         """Internal function to compute the power spectrum numerator, assuming fNL optimal weights."""
         assert self.lmax in [0,2], "Higher multipoles not yet implemented!"
+        assert not self.odd_l, "Odd multipoles not yet available!"
         
         # Check input data type and convert to float64 if necessary
         if not self.base.backend=='jax':
